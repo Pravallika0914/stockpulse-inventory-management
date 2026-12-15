@@ -160,10 +160,11 @@ Edit `server/.env` and replace placeholder secrets before starting the server.
 | `MONGODB_URI` | **Yes (in prod)** | `mongodb://127.0.0.1:27017/smart_inventory` | Persistent MongoDB connection URI |
 | `JWT_SECRET` | **Yes (in prod)** | Dev fallback only | Strong 32+ character secret for signing JWTs |
 | `JWT_EXPIRES_IN` | No | `7d` | JWT expiration window |
-| `CLIENT_ORIGIN` | No | `http://localhost:5173` | Comma-separated allowed CORS origins |
+| `CLIENT_ORIGIN` | **Yes (in prod)** | `http://localhost:5173` | Comma-separated allowed CORS origins (e.g., your Vercel domain) |
+| `CORS_ALLOW_VERCEL_PREVIEWS` | No | `false` | Set `true` to also allow `https://*.vercel.app` preview origins |
 | `LOG_LEVEL` | No | `info` | Structured log threshold (`error`, `warn`, `info`, `debug`) |
 
-> **Note:** In `NODE_ENV=production`, the server fails fast on startup if `MONGODB_URI` or `JWT_SECRET` is missing.
+> **Note:** In `NODE_ENV=production`, the server fails fast on startup if `MONGODB_URI`, `JWT_SECRET`, or `CLIENT_ORIGIN` is missing or left as a placeholder.
 
 ### Frontend (`client/.env`)
 
@@ -219,6 +220,12 @@ npm run dev:client
    ```bash
    npm run start:server
    ```
+
+### Cloud Deployment (MongoDB Atlas + Render + Vercel)
+
+- **Database (MongoDB Atlas):** Provision a cluster, create a database user, allow network access (`0.0.0.0/0` or Render outbound IPs), and copy the SRV connection string into `MONGODB_URI`.
+- **Backend (Render):** Uses [render.yaml](render.yaml) (`rootDir: server`, `buildCommand: npm ci --omit=dev`, `startCommand: npm start`, `healthCheckPath: /api/health`). Configure `MONGODB_URI`, `JWT_SECRET`, and `CLIENT_ORIGIN` in Render's environment settings.
+- **Frontend (Vercel):** Set Root Directory to `client`. [client/vercel.json](client/vercel.json) configures Vite (`npm run build` -> `dist`) and SPA fallback rewrites for React Router. Set `VITE_API_BASE_URL` to `https://<your-render-service>.onrender.com/api` in Vercel Environment Variables.
 
 ---
 

@@ -11,11 +11,14 @@ const dashboardRoutes = require('./dashboardRoutes');
 const router = express.Router();
 
 router.get('/health', (_req, res) => {
-  res.status(200).json({
-    success: true,
+  const isConnected = mongoose.connection.readyState === 1;
+  res.status(isConnected ? 200 : 503).json({
+    success: isConnected,
     data: {
-      status: 'ok',
-      database: mongoose.connection.readyState === 1 ? 'connected' : 'disconnected',
+      status: isConnected ? 'ok' : 'degraded',
+      database: isConnected ? 'connected' : 'disconnected',
+      environment: process.env.NODE_ENV || 'development',
+      uptimeSeconds: Math.round(process.uptime()),
       timestamp: new Date().toISOString(),
     },
   });
