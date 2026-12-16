@@ -11,7 +11,8 @@ async function getDashboardSummary() {
     totalWarehouses,
     activeWarehouses,
     inventoryStats,
-    lowStockAlerts,
+    lowStockFacet,
+    unstockedFacet,
     warehouseBreakdown,
     orderStatsByStatus,
     recentOrders,
@@ -89,51 +90,102 @@ async function getDashboardSummary() {
           $expr: { $lte: ['$available', '$effectiveReorderPoint'] },
         },
       },
-      { $sort: { available: 1, updatedAt: -1 } },
-      { $limit: 15 },
       {
-        $project: {
-          _id: 1,
-          quantity: 1,
-          reserved: 1,
-          available: 1,
-          effectiveReorderPoint: 1,
-          product: {
-            _id: '$productDoc._id',
-            sku: '$productDoc.sku',
-            name: '$productDoc.name',
-            category: '$productDoc.category',
-          },
-          warehouse: {
-            _id: '$warehouseDoc._id',
-            code: '$warehouseDoc.code',
-            name: '$warehouseDoc.name',
-          },
+        $facet: {
+          items: [
+            { $sort: { available: 1, updatedAt: -1 } },
+            { $limit: 15 },
+            {
+              $project: {
+                _id: 1,
+                quantity: 1,
+                reserved: 1,
+                available: 1,
+                effectiveReorderPoint: 1,
+                product: {
+                  _id: '$productDoc._id',
+                  sku: '$productDoc.sku',
+                  name: '$productDoc.name',
+                  category: '$productDoc.category',
+                },
+                warehouse: {
+                  _id: '$warehouseDoc._id',
+                  code: '$warehouseDoc.code',
+                  name: '$warehouseDoc.name',
+                },
+              },
+            },
+          ],
+          totalCount: [{ $count: 'count' }],
         },
       },
     ]),
-    Inventory.aggregate([
+    Product.aggregate([
+      { $match: { isActive: true } },
       {
         $lookup: {
-          from: 'warehouses',
-          localField: 'warehouse',
-          foreignField: '_id',
-          as: 'warehouseDoc',
+          from: 'inventories',
+          localField: '_id',
+          foreignField: 'product',
+          as: 'inventoryDocs',
         },
       },
-      { $unwind: '$warehouseDoc' },
       {
-        $group: {
-          _id: '$warehouse',
-          code: { $first: '$warehouseDoc.code' },
-          name: { $first: '$warehouseDoc.name' },
-          capacity: { $first: '$warehouseDoc.capacity' },
-          totalQuantity: { $sum: '$quantity' },
-          totalReserved: { $sum: '$reserved' },
-          skuCount: { $sum: { $cond: [{ $gt: ['$quantity', 0] }, 1, 0] } },
+        $addFields: {
+          totalQuantity: { $sum: '$inventoryDocs.quantity' },
         },
       },
-      { $sort: { totalQuantity: -1 } },
+      { $match: { totalQuantity: { $lte: 0 } } },
+      {
+        $facet: {
+          items: [
+            { $sort: { createdAt: -1 } },
+            { $limit: 10 },
+            {
+              $project: {
+                _id: 1,
+                sku: 1,
+                name: 1,
+                category: 1,
+                unitPrice: 1,
+                reorderPoint: 1,
+              },
+            },
+          ],
+          totalCount: [{ $count: 'count' }],
+        },
+      },
+    ]),
+    Warehouse.aggregate([
+      {
+        $lookup: {
+          from: 'inventories',
+          localField: '_id',
+          foreignField: 'warehouse',
+          as: 'inventoryDocs',
+        },
+      },
+      {
+        $project: {
+          _id: 1,
+          code: 1,
+          name: 1,
+          capacity: 1,
+          isActive: 1,
+          totalQuantity: { $sum: '$inventoryDocs.quantity' },
+          totalReserved: { $sum: '$inventoryDocs.reserved' },
+          skuCount: {
+            $size: {
+              $filter: {
+                input: '$inventoryDocs',
+                as: 'inv',
+                cond: { $gt: ['$$inv.quantity', 0] },
+              },
+            },
+          },
+        },
+      },
+      { $sort: { totalQuantity: -1, code: 1 } },
     ]),
     Order.aggregate([
       {
@@ -167,6 +219,12 @@ async function getDashboardSummary() {
     outOfStockCount: 0,
   };
 
+  const lowStockAlerts = lowStockFacet[0]?.items || [];
+  const lowStockCount = lowStockFacet[0]?.totalCount?.[0]?.count || 0;
+
+  const unstockedProducts = unstockedFacet[0]?.items || [];
+  const unstockedProductsCount = unstockedFacet[0]?.totalCount?.[0]?.count || 0;
+
   const statusBreakdown = {};
   let totalOrders = 0;
   let totalRevenue = 0;
@@ -188,6 +246,7 @@ async function getDashboardSummary() {
       activeProducts,
       totalWarehouses,
       activeWarehouses,
+      unstockedProductsCount,
     },
     inventory: {
       totalOnHand: invSummary.totalOnHand,
@@ -196,7 +255,7 @@ async function getDashboardSummary() {
       totalRetailValue: Math.round(invSummary.totalRetailValue * 100) / 100,
       totalCostValue: Math.round(invSummary.totalCostValue * 100) / 100,
       outOfStockCount: invSummary.outOfStockCount,
-      lowStockCount: lowStockAlerts.length,
+      lowStockCount,
     },
     orders: {
       totalOrders,
@@ -210,6 +269,7 @@ async function getDashboardSummary() {
       statusBreakdown,
     },
     lowStockAlerts,
+    unstockedProducts,
     warehouseBreakdown: warehouseBreakdown.map((w) => ({
       ...w,
       available: Math.max(0, w.totalQuantity - w.totalReserved),

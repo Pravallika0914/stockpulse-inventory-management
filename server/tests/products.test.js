@@ -104,4 +104,54 @@ describe('Products API', () => {
       .set('Authorization', `Bearer ${token}`);
     expect(delRes.status).toBe(409);
   });
+
+  test('allows Staff read access while restricting product create/update/delete to Admin', async () => {
+    const admin = await createUserAndLogin({ email: 'admin-prod@test.com', role: 'admin' });
+    const staff = await createUserAndLogin({
+      name: 'Staff Operator',
+      email: 'staff-prod@test.com',
+      role: 'staff',
+    });
+
+    const product = await createProduct(admin.token, { sku: 'RBAC-100', name: 'RBAC Scanner' });
+
+    // Staff can list and read product details
+    const staffListRes = await request(app)
+      .get('/api/products')
+      .set('Authorization', `Bearer ${staff.token}`);
+    expect(staffListRes.status).toBe(200);
+    expect(staffListRes.body.data.length).toBe(1);
+
+    const staffGetRes = await request(app)
+      .get(`/api/products/${product._id}`)
+      .set('Authorization', `Bearer ${staff.token}`);
+    expect(staffGetRes.status).toBe(200);
+    expect(staffGetRes.body.data.sku).toBe('RBAC-100');
+
+    // Staff is blocked from creating, updating, or deleting products
+    const staffCreateRes = await request(app)
+      .post('/api/products')
+      .set('Authorization', `Bearer ${staff.token}`)
+      .send({
+        sku: 'RBAC-200',
+        name: 'Unauthorized Product',
+        category: 'Electronics',
+        unitPrice: 99,
+      });
+    expect(staffCreateRes.status).toBe(403);
+    expect(staffCreateRes.body.error.code).toBe('FORBIDDEN');
+
+    const staffUpdateRes = await request(app)
+      .put(`/api/products/${product._id}`)
+      .set('Authorization', `Bearer ${staff.token}`)
+      .send({ unitPrice: 150 });
+    expect(staffUpdateRes.status).toBe(403);
+    expect(staffUpdateRes.body.error.code).toBe('FORBIDDEN');
+
+    const staffDeleteRes = await request(app)
+      .delete(`/api/products/${product._id}`)
+      .set('Authorization', `Bearer ${staff.token}`);
+    expect(staffDeleteRes.status).toBe(403);
+    expect(staffDeleteRes.body.error.code).toBe('FORBIDDEN');
+  });
 });

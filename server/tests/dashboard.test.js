@@ -75,5 +75,54 @@ describe('Dashboard Analytics API', () => {
     expect(orders.cancelledCount).toBe(1);
     expect(lowStockAlerts.length).toBe(1);
     expect(lowStockAlerts[0].product.sku).toBe('DASH-2');
+    expect(catalog.unstockedProductsCount).toBe(0);
+  });
+
+  test('accurately reports products, warehouses, and unstocked items when inventory and orders are empty', async () => {
+    const { token } = await createUserAndLogin({ role: 'admin' });
+
+    const emptyRes = await request(app)
+      .get('/api/dashboard/summary')
+      .set('Authorization', `Bearer ${token}`);
+
+    expect(emptyRes.status).toBe(200);
+    expect(emptyRes.body.data.catalog.totalProducts).toBe(0);
+    expect(emptyRes.body.data.inventory.totalOnHand).toBe(0);
+    expect(emptyRes.body.data.orders.totalOrders).toBe(0);
+
+    await createProduct(token, { sku: 'UNSTOCKED-1', name: 'New Scanner', unitPrice: 120 });
+    await createProduct(token, {
+      sku: 'INACTIVE-1',
+      name: 'Archived Item',
+      unitPrice: 50,
+      isActive: false,
+    });
+    await createWarehouse(token, { code: 'WH-EMPTY', name: 'Empty Hub', capacity: 5000 });
+
+    const res = await request(app)
+      .get('/api/dashboard/summary')
+      .set('Authorization', `Bearer ${token}`);
+
+    expect(res.status).toBe(200);
+    const { catalog, inventory, orders, warehouseBreakdown, unstockedProducts } = res.body.data;
+
+    expect(catalog.totalProducts).toBe(2);
+    expect(catalog.activeProducts).toBe(1);
+    expect(catalog.totalWarehouses).toBe(1);
+    expect(catalog.activeWarehouses).toBe(1);
+    expect(catalog.unstockedProductsCount).toBe(1);
+
+    expect(unstockedProducts.length).toBe(1);
+    expect(unstockedProducts[0].sku).toBe('UNSTOCKED-1');
+
+    expect(warehouseBreakdown.length).toBe(1);
+    expect(warehouseBreakdown[0].code).toBe('WH-EMPTY');
+    expect(warehouseBreakdown[0].totalQuantity).toBe(0);
+    expect(warehouseBreakdown[0].utilizationPct).toBe(0);
+
+    expect(inventory.totalOnHand).toBe(0);
+    expect(inventory.totalRetailValue).toBe(0);
+    expect(orders.totalOrders).toBe(0);
+    expect(orders.totalRevenue).toBe(0);
   });
 });

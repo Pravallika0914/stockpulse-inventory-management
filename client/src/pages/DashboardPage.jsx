@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   Boxes,
   DollarSign,
+  Package,
   RefreshCw,
   ShoppingCart,
   Warehouse,
@@ -58,8 +59,16 @@ export function DashboardPage() {
 
   if (!data) return null;
 
-  const { catalog, inventory, orders, lowStockAlerts, warehouseBreakdown, recentOrders, recentMovements } =
-    data;
+  const {
+    catalog,
+    inventory,
+    orders,
+    lowStockAlerts,
+    unstockedProducts = [],
+    warehouseBreakdown,
+    recentOrders,
+    recentMovements,
+  } = data;
 
   return (
     <div className="space-y-6">
@@ -81,20 +90,34 @@ export function DashboardPage() {
       </div>
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         <StatCard
-          title="Inventory Retail Value"
-          value={formatCurrency(inventory.totalRetailValue)}
-          subtitle={`Cost basis: ${formatCurrency(inventory.totalCostValue)}`}
-          icon={DollarSign}
+          title="Active Products"
+          value={catalog.activeProducts.toLocaleString()}
+          subtitle={`${catalog.totalProducts} total SKUs · ${catalog.unstockedProductsCount || 0} unstocked`}
+          icon={Package}
           tone="indigo"
+        />
+        <StatCard
+          title="Active Warehouses"
+          value={catalog.activeWarehouses.toLocaleString()}
+          subtitle={`${catalog.totalWarehouses} total fulfillment locations`}
+          icon={Warehouse}
+          tone="sky"
         />
         <StatCard
           title="Units On Hand"
           value={inventory.totalOnHand.toLocaleString()}
           subtitle={`${inventory.totalAvailable.toLocaleString()} available · ${inventory.totalReserved.toLocaleString()} reserved`}
           icon={Boxes}
-          tone="sky"
+          tone="indigo"
+        />
+        <StatCard
+          title="Inventory Retail Value"
+          value={formatCurrency(inventory.totalRetailValue)}
+          subtitle={`Cost basis: ${formatCurrency(inventory.totalCostValue)}`}
+          icon={DollarSign}
+          tone="emerald"
         />
         <StatCard
           title="Order Revenue"
@@ -106,9 +129,9 @@ export function DashboardPage() {
         <StatCard
           title="Low-Stock Alerts"
           value={inventory.lowStockCount}
-          subtitle={`${inventory.outOfStockCount} out-of-stock · ${catalog.activeProducts}/${catalog.totalProducts} active SKUs`}
+          subtitle={`${inventory.outOfStockCount} out-of-stock · ${catalog.unstockedProductsCount || 0} unstocked SKUs`}
           icon={AlertTriangle}
-          tone={inventory.lowStockCount > 0 ? 'amber' : 'emerald'}
+          tone={inventory.lowStockCount > 0 || (catalog.unstockedProductsCount || 0) > 0 ? 'amber' : 'emerald'}
         />
       </div>
 
@@ -128,7 +151,7 @@ export function DashboardPage() {
             </Link>
           </div>
           {warehouseBreakdown.length === 0 ? (
-            <p className="text-sm text-slate-500 py-6 text-center">No warehouse inventory yet.</p>
+            <p className="text-sm text-slate-500 py-6 text-center">No warehouses configured yet.</p>
           ) : (
             <div className="space-y-4">
               {warehouseBreakdown.map((wh) => (
@@ -215,7 +238,7 @@ export function DashboardPage() {
         </div>
         {lowStockAlerts.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-500">
-            All active warehouse inventory levels are above their reorder points.
+            All stocked warehouse inventory levels are above their reorder points.
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -260,6 +283,22 @@ export function DashboardPage() {
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+        {unstockedProducts.length > 0 && (
+          <div className="px-5 py-3.5 bg-amber-50/70 border-t border-amber-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <div className="text-xs text-amber-900">
+              <span className="font-semibold">
+                {catalog.unstockedProductsCount} unstocked active product(s):
+              </span>{' '}
+              {unstockedProducts.map((p) => `${p.sku} (${p.name})`).join(', ')}
+            </div>
+            <Link
+              to="/inventory"
+              className="text-xs font-semibold text-amber-900 underline hover:text-amber-700 shrink-0"
+            >
+              Add initial stock →
+            </Link>
           </div>
         )}
       </section>
